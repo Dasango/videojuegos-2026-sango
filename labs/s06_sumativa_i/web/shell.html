@@ -78,34 +78,34 @@
   #touch { display: none; line-height: normal; }
   #girar { display: none; }
 
-  .zona {
+  /* Joystick: mitad izquierda, donde cae el pulgar en horizontal. */
+  #stick {
     position: absolute;
+    left: 0;
     top: 0;
     bottom: 0;
-    width: 50%;
+    width: 48%;
     touch-action: none;
+    z-index: 1;
   }
-  #zona-izq { left: 0; }
-  #zona-der { right: 0; }
 
-  /* Guia muy tenue, visible solo cuando no hay dedo */
+  /* Guia tenue en el descanso del pulgar. Se esconde al tocar. */
   .guia {
     position: absolute;
-    bottom: 16%;
-    width: 92px;
-    height: 92px;
+    left: 12%;
+    bottom: 14%;
+    width: 96px;
+    height: 96px;
     border-radius: 50%;
-    border: 1px dashed rgba(255, 255, 255, 0.16);
+    border: 1px dashed rgba(255, 255, 255, 0.22);
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 1.1rem;
-    color: rgba(255, 255, 255, 0.2);
+    font-size: 1.35rem;
+    color: rgba(255, 255, 255, 0.28);
     pointer-events: none;
   }
-  #zona-izq .guia { left: 14%; }
-  #zona-der .guia { right: 14%; }
-  .zona.activo .guia { display: none; }
+  #stick.activo .guia { display: none; }
 
   .base {
     position: absolute;
@@ -118,7 +118,32 @@
     display: none;
     pointer-events: none;
   }
-  .zona.activo .base { display: block; }
+  #stick.activo .base { display: block; }
+
+  /* Boton de salto: grande, a la derecha, para el otro pulgar. */
+  #saltar {
+    position: absolute;
+    right: max(22px, env(safe-area-inset-right));
+    bottom: max(14%, env(safe-area-inset-bottom));
+    z-index: 7;
+    width: 118px;
+    height: 118px;
+    min-width: 0;
+    padding: 0;
+    border-radius: 50%;
+    border: 3px solid rgba(255, 255, 255, 0.72);
+    background: rgba(46, 93, 58, 0.78);
+    color: #fff;
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  }
+  #saltar.activo, #saltar:active {
+    background: rgba(111, 207, 151, 0.95);
+    color: #0c1c10;
+    border-color: #fff;
+  }
   .knob {
     position: absolute;
     left: 50%;
@@ -216,16 +241,12 @@
 </div>
 
 <div id="touch" aria-label="Controles tactiles">
-  <!-- Izquierda: avanzar / retroceder (W / S) -->
-  <div class="zona" id="zona-izq" aria-label="Mando para avanzar">
-    <div class="guia">&#9650;&#9660;</div>
+  <!-- Izquierda: un joystick (W A S D, tambien en diagonal). -->
+  <div id="stick" aria-label="Joystick para mover">
+    <div class="guia">&#10010;</div>
     <div class="base"><div class="knob"></div></div>
   </div>
-  <!-- Derecha: apuntar / girar (A / D) -->
-  <div class="zona" id="zona-der" aria-label="Mando para apuntar">
-    <div class="guia">&#9664;&#9654;</div>
-    <div class="base"><div class="knob"></div></div>
-  </div>
+  <button id="saltar" class="tbtn" type="button" aria-label="Saltar">Saltar</button>
   <div id="botones">
     <button class="tbtn" type="button" data-key="Enter" data-code="Enter" data-keycode="13" aria-label="Menu / aceptar">OK</button>
     <button class="tbtn" type="button" data-key="p" data-code="KeyP" data-keycode="80" aria-label="Pausa">&#10073;&#10073;</button>
@@ -305,16 +326,6 @@
     enviarEvento(on ? 'keydown' : 'keyup', t.key, t.code, t.kc);
   }
 
-  var ultimoSalto = 0;
-  function saltar() {
-    var ahora = Date.now();
-    if (ahora - ultimoSalto < 450) return;
-    ultimoSalto = ahora;
-    var t = TECLAS.space;
-    enviarEvento('keydown', t.key, t.code, t.kc);
-    setTimeout(function () { enviarEvento('keyup', t.key, t.code, t.kc); }, 80);
-  }
-
   // ---------- Pantalla completa + horizontal (si el navegador lo permite) ----------
   var intentoFullscreen = false;
   function intentarHorizontal() {
@@ -338,97 +349,109 @@
   }
   document.getElementById('touch').addEventListener('pointerdown', intentarHorizontal, true);
 
-  // ---------- Mandos flotantes (uno por mitad de pantalla) ----------
-  // eje 'y' -> W/S   |   eje 'x' -> A/D
-  // Un deslizamiento rapido hacia arriba con cualquiera de los dos dedos = salto.
-  function crearMando(idZona, eje) {
-    var zona = document.getElementById(idZona);
+  // ---------- Joystick izquierdo: las cuatro direcciones y las diagonales ----------
+  // Cada dedo tiene su pointerId. El salto es otro dedo, en el boton de la derecha.
+  function crearJoystick() {
+    var zona = document.getElementById('stick');
     var base = zona.querySelector('.base');
     var knob = zona.querySelector('.knob');
     var pointerId = null;
     var ox = 0, oy = 0;
-    var historial = [];
-    var RADIO = 50;         // recorrido maximo del mando
-    var UMBRAL = 0.3;       // fraccion del radio para activar la direccion
-    var FLICK_DIST = 70;    // px hacia arriba...
-    var FLICK_MS = 170;     // ...dentro de este tiempo = salto
+    var RADIO = 56;
+    var UMBRAL = 16;
 
-    function soltarTeclas() {
-      if (eje === 'y') { setTecla('w', false); setTecla('s', false); }
-      else { setTecla('a', false); setTecla('d', false); }
+    function soltar() {
+      setTecla('w', false);
+      setTecla('a', false);
+      setTecla('s', false);
+      setTecla('d', false);
     }
 
-    function detectarSalto(e) {
-      var ahora = performance.now();
-      historial.push({ t: ahora, y: e.clientY });
-      while (historial.length > 1 && ahora - historial[0].t > FLICK_MS) historial.shift();
-      if (historial[0].y - e.clientY > FLICK_DIST) {
-        historial = [{ t: ahora, y: e.clientY }];
-        saltar();
-      }
-    }
-
-    function actualizar(e) {
+    function mover(e) {
       var r = zona.getBoundingClientRect();
       var dx = (e.clientX - r.left) - ox;
       var dy = (e.clientY - r.top) - oy;
-      var u = RADIO * UMBRAL;
-      if (eje === 'y') {
-        var ky = Math.max(-RADIO, Math.min(RADIO, dy));
-        knob.style.transform = 'translate(0,' + ky + 'px)';
-        setTecla('w', dy < -u);
-        setTecla('s', dy > u);
-      } else {
-        var kx = Math.max(-RADIO, Math.min(RADIO, dx));
-        knob.style.transform = 'translate(' + kx + 'px,0)';
-        setTecla('a', dx < -u);
-        setTecla('d', dx > u);
-      }
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      var escala = dist > RADIO ? RADIO / dist : 1;
+      knob.style.transform = 'translate(' + (dx * escala) + 'px,' + (dy * escala) + 'px)';
+      // Umbral por eje: en diagonal se quedan las dos teclas (W+A, W+D, S+A, S+D).
+      setTecla('a', dx < -UMBRAL);
+      setTecla('d', dx > UMBRAL);
+      setTecla('w', dy < -UMBRAL);
+      setTecla('s', dy > UMBRAL);
     }
 
     zona.addEventListener('pointerdown', function (e) {
       e.preventDefault();
+      e.stopPropagation();
       if (pointerId !== null) return;
       pointerId = e.pointerId;
       try { zona.setPointerCapture(e.pointerId); } catch (err) {}
       var r = zona.getBoundingClientRect();
-      var m = RADIO + 8;
+      var m = RADIO + 10;
       ox = Math.max(m, Math.min(r.width - m, e.clientX - r.left));
       oy = Math.max(m, Math.min(r.height - m, e.clientY - r.top));
       base.style.left = ox + 'px';
       base.style.top = oy + 'px';
       knob.style.transform = 'translate(0,0)';
       zona.classList.add('activo');
-      historial = [{ t: performance.now(), y: e.clientY }];
       canvas.focus();
     });
 
     zona.addEventListener('pointermove', function (e) {
       if (e.pointerId !== pointerId) return;
       e.preventDefault();
-      actualizar(e);
-      detectarSalto(e);
+      e.stopPropagation();
+      mover(e);
     });
 
     function terminar(e) {
-      if (e.pointerId !== pointerId) return;
+      if (pointerId === null || e.pointerId !== pointerId) return;
       e.preventDefault();
+      e.stopPropagation();
       pointerId = null;
-      historial = [];
       zona.classList.remove('activo');
-      soltarTeclas();
+      soltar();
     }
     zona.addEventListener('pointerup', terminar);
     zona.addEventListener('pointercancel', terminar);
     zona.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   }
 
-  crearMando('zona-izq', 'y');   // avanzar / retroceder
-  crearMando('zona-der', 'x');   // apuntar / girar
+  crearJoystick();
+
+  // ---------- Boton de salto (Espacio), con su propio dedo ----------
+  (function () {
+    var btn = document.getElementById('saltar');
+    var pointerId = null;
+    var t = TECLAS.space;
+    function down(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (pointerId !== null) return;
+      pointerId = e.pointerId;
+      btn.classList.add('activo');
+      try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+      enviarEvento('keydown', t.key, t.code, t.kc);
+      canvas.focus();
+    }
+    function up(e) {
+      if (pointerId === null || e.pointerId !== pointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      pointerId = null;
+      btn.classList.remove('activo');
+      enviarEvento('keyup', t.key, t.code, t.kc);
+    }
+    btn.addEventListener('pointerdown', down);
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+    btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  })();
 
   // ---------- Botones OK / Pausa ----------
-  Array.prototype.forEach.call(document.querySelectorAll('#touch .tbtn[data-key]'), function (btn) {
-    var activo = false;
+  Array.prototype.forEach.call(document.querySelectorAll('#botones .tbtn[data-key]'), function (btn) {
+    var pointerId = null;
     var keyCode = parseInt(btn.getAttribute('data-keycode'), 10) || 0;
     function enviar(tipo) {
       enviarEvento(tipo, btn.getAttribute('data-key'), btn.getAttribute('data-code'), keyCode);
@@ -436,27 +459,24 @@
     function down(e) {
       e.preventDefault();
       e.stopPropagation();
-      if (activo) return;
-      activo = true;
+      if (pointerId !== null) return;
+      pointerId = e.pointerId;
       btn.classList.add('activo');
-      if (btn.setPointerCapture && e.pointerId !== undefined) {
-        try { btn.setPointerCapture(e.pointerId); } catch (err) {}
-      }
+      try { btn.setPointerCapture(e.pointerId); } catch (err) {}
       enviar('keydown');
       canvas.focus();
     }
     function up(e) {
+      if (pointerId === null || e.pointerId !== pointerId) return;
       e.preventDefault();
-      if (!activo) return;
-      activo = false;
+      e.stopPropagation();
+      pointerId = null;
       btn.classList.remove('activo');
       enviar('keyup');
     }
     btn.addEventListener('pointerdown', down);
     btn.addEventListener('pointerup', up);
     btn.addEventListener('pointercancel', up);
-    btn.addEventListener('pointerleave', up);
-    btn.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });
     btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   });
 
