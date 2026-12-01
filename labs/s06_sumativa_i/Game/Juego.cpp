@@ -61,6 +61,24 @@ bool Juego::iniciar(SDL_Renderer* renderer) {
                      premiosRuta.c_str());
     }
 
+    // Mantel de la meta: 2 tiles de 16x16, uno encima del otro. BMP 32 bits con alfa.
+    std::string mantelRuta = buscarAsset("mantel.bmp");
+    if (existeArchivo(mantelRuta)) {
+        SDL_Surface* mantelSup = SDL_LoadBMP(mantelRuta.c_str());
+        if (mantelSup) {
+            mantel_ = SDL_CreateTextureFromSurface(renderer_, mantelSup);
+            SDL_FreeSurface(mantelSup);
+            if (mantel_) SDL_SetTextureBlendMode(mantel_, SDL_BLENDMODE_BLEND);
+        }
+    }
+    if (!mantel_) {
+        std::fprintf(stderr, "Aviso: no se pudo cargar %s; la meta se ve sin mantel.\n",
+                     mantelRuta.c_str());
+    }
+
+    lienzo_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
+                                kVentanaW, kVentanaH);
+
     if (!mapa_.cargar(renderer_, buscarAsset("mapa.txt"), buscarAsset("mapa.bmp"))) return false;
     obstaculos_.clasificarDesdeMapa(mapa_);
 
@@ -78,6 +96,14 @@ void Juego::soltar() {
     if (premios_) {
         SDL_DestroyTexture(premios_);
         premios_ = nullptr;
+    }
+    if (mantel_) {
+        SDL_DestroyTexture(mantel_);
+        mantel_ = nullptr;
+    }
+    if (lienzo_) {
+        SDL_DestroyTexture(lienzo_);
+        lienzo_ = nullptr;
     }
     renderer_ = nullptr;
 }
@@ -166,13 +192,62 @@ void Juego::dibujarMundo(float alpha) {
     }
 
     mapa_.dibujar(renderer_, camY_, kMargenX, kVentanaH);
-    // Los premios se dibujan encima del mapa.
+    dibujarMantel();
+    // Los premios se dibujan encima del mapa y del filo del mantel.
     obstaculos_.dibujarPremios(renderer_, premios_, mapa_, camY_, kMargenX, kVentanaH);
     Matrix3x3 matrizPadre;
     if (personaje_.dibujar(renderer_, sprite_, alpha, camY_, kMargenX, matrizPadre)) {
         dibujarBurbuja(renderer_, matrizPadre, personaje_.destinoBurbuja(alpha),
                        personaje_.estaSaltando(), kMargenX, camY_);
     }
+}
+
+void Juego::dibujarMantel() const {
+    if (!mantel_) return;
+    for (int fila = kFilaMetaDesde; fila <= kFilaMantelBorde; ++fila) {
+        int y = fila * kTile - camY_;
+        if (y + kTile < 0 || y > kVentanaH) continue;
+        bool borde = fila == kFilaMantelBorde;
+        SDL_Rect src{0, borde ? kMantelTile : 0, kMantelTile, kMantelTile};
+        for (int col = 0; col < kColumnas; ++col) {
+            // El cuerpo solo tapa celdas caminables. El filo cuelga en toda la fila.
+            if (!borde && mapa_.valorEn(col, fila) != 0) continue;
+            SDL_Rect dst{kMargenX + col * kTile, y, kTile, kTile};
+            SDL_RenderCopy(renderer_, mantel_, &src, &dst);
+        }
+    }
+}
+
+void Juego::presentarMundo(float alpha) {
+    float zoom = personaje_.zoomVictoria();
+    if (lienzo_ && zoom > 1.001f && SDL_SetRenderTarget(renderer_, lienzo_) == 0) {
+        SDL_SetRenderDrawColor(renderer_, 12, 28, 16, 255);
+        SDL_RenderClear(renderer_);
+        dibujarMundo(alpha);
+        SDL_SetRenderTarget(renderer_, nullptr);
+        SDL_RenderSetViewport(renderer_, nullptr);
+        SDL_RenderSetClipRect(renderer_, nullptr);
+
+        // Recorte alrededor de la botella, estirado a toda la ventana.
+        Vector2D pos = personaje_.posInterpolada(alpha);
+        float fx = pos.x + static_cast<float>(kMargenX);
+        float fy = pos.y - static_cast<float>(camY_);
+        int srcW = static_cast<int>(static_cast<float>(kVentanaW) / zoom);
+        int srcH = static_cast<int>(static_cast<float>(kVentanaH) / zoom);
+        if (srcW < 1) srcW = 1;
+        if (srcH < 1) srcH = 1;
+        int srcX = static_cast<int>(fx - static_cast<float>(srcW) * 0.5f);
+        int srcY = static_cast<int>(fy - static_cast<float>(srcH) * 0.5f);
+        if (srcX < 0) srcX = 0;
+        if (srcY < 0) srcY = 0;
+        if (srcX > kVentanaW - srcW) srcX = kVentanaW - srcW;
+        if (srcY > kVentanaH - srcH) srcY = kVentanaH - srcH;
+        SDL_Rect src{srcX, srcY, srcW, srcH};
+        SDL_Rect dst{0, 0, kVentanaW, kVentanaH};
+        SDL_RenderCopy(renderer_, lienzo_, &src, &dst);
+        return;
+    }
+    dibujarMundo(alpha);
 }
 
 void Juego::dibujar(float alpha) {
@@ -185,7 +260,7 @@ void Juego::dibujar(float alpha) {
         return;
     }
 
-    dibujarMundo(alpha);
+    presentarMundo(alpha);
     ui_.dibujarHud(renderer_, vidas_, puntos_, modoFps_, fpsNumero_, debugHitbox_);
     ui_.dibujarOverlay(renderer_, ordenUI_.actual());
     personaje_.limpiarSinInterpolar();

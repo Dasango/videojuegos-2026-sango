@@ -16,6 +16,13 @@ constexpr float kUnitScale = 1.0f / 32.0f;
 constexpr int kMapaAncho = kColumnas * kTile;
 constexpr int kMapaAlto = kFilas * kTile;
 
+// Meta arriba del mapa. Estas filas van en 0 (caminables) y llevan el mantel.
+// La fila de abajo es solo el filo, con transparencia.
+constexpr int kFilaMetaDesde = 0;
+constexpr int kFilaMetaHasta = 1;
+constexpr int kFilaMantelBorde = 2;
+constexpr int kMantelTile = 16;
+
 // Carga el nivel (mapa.txt y mapa.bmp), convierte coordenadas y dibuja el fondo.
 class Mapa {
 public:
@@ -31,6 +38,8 @@ public:
 
     bool dentro(int col, int fila) const;
     int valorEn(int col, int fila) const;
+    // Victoria: celda caminable de la meta. Coincide con el mantel entero.
+    bool esZonaMeta(int col, int fila) const;
     int filaDe(float y) const;
     Vector2D centroCelda(int col, int fila) const;
     Aabb cajaCelda(int col, int fila) const;
