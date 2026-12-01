@@ -26,11 +26,15 @@ public:
 private:
     void reiniciarPartida();
     void dibujarMundo(float alpha);
+    void dibujarMantel() const;
+    void presentarMundo(float alpha);
     std::string buscarAsset(const char* nombre) const;
 
     SDL_Renderer* renderer_ = nullptr;
     SDL_Texture* sprite_ = nullptr;
     SDL_Texture* premios_ = nullptr;
+    SDL_Texture* mantel_ = nullptr;
+    SDL_Texture* lienzo_ = nullptr;
 
     Mapa mapa_;
     Obstaculos obstaculos_;

@@ -140,6 +140,12 @@ int Mapa::valorEn(int col, int fila) const {
     return valor_[fila][col];
 }
 
+bool Mapa::esZonaMeta(int col, int fila) const {
+    if (!dentro(col, fila)) return false;
+    if (fila < kFilaMetaDesde || fila > kFilaMetaHasta) return false;
+    return valor_[fila][col] == 0;
+}
+
 int Mapa::filaDe(float y) const {
     int fila = static_cast<int>(y / static_cast<float>(kTile));
     if (fila < 0) fila = 0;

@@ -37,6 +37,9 @@ public:
     // Dibuja solo la hitbox de la botella sin usar sprites.
     void dibujarDebug(SDL_Renderer* r, float alpha, int camY, int margenX) const;
 
+    // 1 en juego normal. Sube suave durante la celebracion y vuelve a 1 al reiniciar.
+    float zoomVictoria() const { return zoom_; }
+
 private:
     void moverEnSuelo(float dt, const Vector2D& dir, const Mapa& mapa,
                       const Obstaculos& obstaculos);
@@ -46,6 +49,8 @@ private:
     void empezarSalto(const Vector2D& destino);
     void empezarMuerte(bool forzar = false);
     void terminarMuerte();
+    void empezarCelebracion();
+    void avanzarVictoria(float dt, ResultadoPersonaje& res);
     void actualizarAnimacion(float dt, const Uint8* teclas);
 
     void dibujarSombra(SDL_Renderer* r, float sx, float sy, float z) const;
@@ -77,6 +82,11 @@ private:
     bool muriendo_ = false;
     int frameMuerte_ = 0;
     float tiempoMuerte_ = 0.0f;
+    bool celebrando_ = false;
+    bool metaLista_ = false;
+    int frameVictoria_ = 0;
+    float tiempoVictoria_ = 0.0f;
+    float zoom_ = 1.0f;
     float invuln_ = 0.0f;
     Vector2D seguro_;
     bool sinInterpolar_ = false;

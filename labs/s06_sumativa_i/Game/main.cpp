@@ -26,7 +26,9 @@ int main(int argc, char* argv[]) {
         SDL_CreateWindow("Evaluacion Sumativa I", wx, wy, kVentanaW, kVentanaH, SDL_WINDOW_SHOWN);
     SDL_Renderer* renderer = nullptr;
     if (ventana) {
-        renderer = SDL_CreateRenderer(ventana, -1, SDL_RENDERER_ACCELERATED);
+        renderer = SDL_CreateRenderer(ventana, -1,
+                                      SDL_RENDERER_ACCELERATED | SDL_RENDERER_TARGETTEXTURE);
+        if (!renderer) renderer = SDL_CreateRenderer(ventana, -1, SDL_RENDERER_ACCELERATED);
         if (!renderer) renderer = SDL_CreateRenderer(ventana, -1, SDL_RENDERER_SOFTWARE);
     }
     if (!ventana || !renderer) {

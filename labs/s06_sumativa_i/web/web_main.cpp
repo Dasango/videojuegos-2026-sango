@@ -86,8 +86,11 @@ int main(int argc, char* argv[]) {
     app.ventana = SDL_CreateWindow("Evaluacion Sumativa I", SDL_WINDOWPOS_CENTERED,
                                    SDL_WINDOWPOS_CENTERED, kVentanaW, kVentanaH, SDL_WINDOW_SHOWN);
     if (app.ventana) {
-        app.renderer = SDL_CreateRenderer(app.ventana, -1, SDL_RENDERER_ACCELERATED);
-        if (!app.renderer) app.renderer = SDL_CreateRenderer(app.ventana, -1, SDL_RENDERER_SOFTWARE);
+        app.renderer = SDL_CreateRenderer(app.ventana, -1,
+                                          SDL_RENDERER_ACCELERATED | SDL_RENDERER_TARGETTEXTURE);
+        if (!app.renderer) app.renderer = SDL_CreateRenderer(app.ventana, -1, SDL_RENDERER_ACCELERATED);
+        if (!app.renderer)
+            app.renderer = SDL_CreateRenderer(app.ventana, -1, SDL_RENDERER_SOFTWARE);
     }
     if (!app.ventana || !app.renderer) {
         std::fprintf(stderr, "No se pudo abrir la ventana: %s\n", SDL_GetError());

@@ -17,6 +17,10 @@ constexpr float kTiempoFrameGiro = 1.0f / 32.0f;
 constexpr int kFilaSalto = 4;
 constexpr int kFilaGiro = 2;
 constexpr int kFilaMuerte = 5;
+constexpr int kFilaVictoria = 3;  // 4ta fila del spritesheet, 9 cuadros de 64
+constexpr int kFramesVictoria = 9;
+constexpr float kTiempoFrameVictoria = 0.12f;
+constexpr float kZoomVictoria = 2.0f;
 constexpr int kSprite = 64;
 constexpr int kPuntosCaja = 10;
 constexpr float kCajaAncho = 30.0f;
@@ -49,6 +53,11 @@ float envolver(float a) {
 }
 
 float mezclar(float a, float b, float t) { return a + (b - a) * t; }
+
+bool zonaMeta(const Mapa& mapa, const Vector2D& pos) {
+    int col = static_cast<int>(pos.x / static_cast<float>(kTile));
+    return mapa.esZonaMeta(col, mapa.filaDe(pos.y));
+}
 
 float mezclarAngulo(float a, float b, float t) { return a + envolver(b - a) * t; }
 
@@ -206,6 +215,43 @@ void Personaje::terminarMuerte() {
     copiarPrevio();
 }
 
+void Personaje::empezarCelebracion() {
+    celebrando_ = true;
+    metaLista_ = false;
+    saltando_ = false;
+    isGrounded_ = true;
+    z_ = 0.0f;
+    vz_ = 0.0f;
+    escala_ = 1.0f;
+    frameVictoria_ = 0;
+    tiempoVictoria_ = 0.0f;
+    zoom_ = 1.0f;
+}
+
+void Personaje::avanzarVictoria(float dt, ResultadoPersonaje& res) {
+    tiempoVictoria_ += dt;
+    const float total = kTiempoFrameVictoria * static_cast<float>(kFramesVictoria);
+    float t = tiempoVictoria_ / total;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    // smoothstep: el acercamiento arranca y frena despacio
+    float s = t * t * (3.0f - 2.0f * t);
+    zoom_ = 1.0f + (kZoomVictoria - 1.0f) * s;
+
+    int frame = static_cast<int>(tiempoVictoria_ / kTiempoFrameVictoria);
+    if (frame < 0) frame = 0;
+    if (frame >= kFramesVictoria) frame = kFramesVictoria - 1;
+    frameVictoria_ = frame;
+
+    if (tiempoVictoria_ >= total) {
+        celebrando_ = false;
+        metaLista_ = true;
+        zoom_ = kZoomVictoria;
+        frameVictoria_ = kFramesVictoria - 1;
+        res.gano = true;
+    }
+}
+
 void Personaje::actualizarAnimacion(float dt, const Uint8* teclas) {
     // Al estar acostada (+90 deg), avanzar en fila mueve la etiqueta hacia abajo;
     // W retrocede la fila para rodar hacia adelante y S la avanza para rodar hacia atras.
@@ -235,6 +281,13 @@ void Personaje::actualizarAnimacion(float dt, const Uint8* teclas) {
 ResultadoPersonaje Personaje::actualizar(float dt, const Uint8* teclas, bool pedirSalto,
                                          SDL_Renderer*, Mapa& mapa, Obstaculos& obstaculos) {
     ResultadoPersonaje res;
+
+    // En la meta no hay movimiento ni daño hasta reiniciar la partida.
+    if (metaLista_) return res;
+    if (celebrando_) {
+        avanzarVictoria(dt, res);
+        return res;
+    }
 
     // A/D solo giran sobre el sitio. El pivote es el centro, que es donde ya giraba,
     // asi la botella no se corre. T(pivote) * R * T(-pivote).
@@ -326,7 +379,10 @@ ResultadoPersonaje Personaje::actualizar(float dt, const Uint8* teclas, bool ped
             int recogidos = obstaculos.recogerPremiosEn(mapa, cuerpoEn(pos_));
             res.puntosGanados += recogidos * kPuntosCaja;
 
-            if (recogidos == 0 || estaEnPeligro(mapa, obstaculos)) {
+            // Caer en el mantel gana; no hace falta caja y no quita vida.
+            if (zonaMeta(mapa, pos_) && !estaEnPeligro(mapa, obstaculos)) {
+                empezarCelebracion();
+            } else if (recogidos == 0 || estaEnPeligro(mapa, obstaculos)) {
                 empezarMuerte(true);
             } else if (obstaculos.pisoSeguro(mapa, pos_)) {
                 seguro_ = pos_;
@@ -336,7 +392,9 @@ ResultadoPersonaje Personaje::actualizar(float dt, const Uint8* teclas, bool ped
         isGrounded_ = true;
         z_ = 0.0f;
         moverEnSuelo(dt, dir, mapa, obstaculos);
-        if (estaEnPeligro(mapa, obstaculos)) {
+        if (zonaMeta(mapa, pos_) && !estaEnPeligro(mapa, obstaculos)) {
+            empezarCelebracion();
+        } else if (estaEnPeligro(mapa, obstaculos)) {
             empezarMuerte();
         } else if (obstaculos.pisoSeguro(mapa, pos_)) {
             seguro_ = pos_;
@@ -353,11 +411,7 @@ ResultadoPersonaje Personaje::actualizar(float dt, const Uint8* teclas, bool ped
     escala_ = 1.0f + z_ / kZMax;
     if (!saltando_) escala_ = 1.0f;
 
-    actualizarAnimacion(dt, teclas);
-
-    if (isGrounded_ && !muriendo_ && mapa.filaDe(pos_.y) <= 1) {
-        res.gano = true;
-    }
+    if (!celebrando_) actualizarAnimacion(dt, teclas);
     return res;
 }
 
@@ -389,6 +443,7 @@ void Personaje::dibujarBotella(SDL_Renderer* r, SDL_Texture* sprite, float sx, f
     SDL_Rect dst{static_cast<int>(sx) - lado / 2, static_cast<int>(sy) - lado / 2, lado, lado};
     SDL_Point centro{lado / 2, lado / 2};
     double grados = static_cast<double>(angulo) * (180.0 / static_cast<double>(kPi));
+    // La botella nunca se voltea en espejo.
     SDL_RenderCopyEx(r, sprite, &src, &dst, grados, &centro, SDL_FLIP_NONE);
 }
 
@@ -411,7 +466,10 @@ bool Personaje::dibujar(SDL_Renderer* r, SDL_Texture* sprite, float alpha, int c
     int fila = kFilaGiro;
     int col = frameGiro_;
     float anguloSprite = angulo + kAnguloSprite;
-    if (saltando_) {
+    if (celebrando_ || metaLista_) {
+        fila = kFilaVictoria;
+        col = frameVictoria_;
+    } else if (saltando_) {
         fila = kFilaSalto;
         col = frameSalto_;
     } else if (muriendo_) {
@@ -426,7 +484,7 @@ bool Personaje::dibujar(SDL_Renderer* r, SDL_Texture* sprite, float alpha, int c
         float escDibujo = matrizPadreOut.ejeX().length();
         dibujarBotella(r, sprite, sx, sy, anguloSprite, escDibujo, fila, col);
     }
-    return !muriendo_;
+    return !muriendo_ && !celebrando_ && !metaLista_;
 }
 
 void Personaje::dibujarDebug(SDL_Renderer* r, float alpha, int camY, int margenX) const {
