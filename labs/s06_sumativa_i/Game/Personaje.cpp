@@ -19,6 +19,7 @@ constexpr int kFilaGiro = 2;
 constexpr int kFilaMuerte = 5;
 constexpr int kFilaVictoria = 3;  // 4ta fila del spritesheet, 9 cuadros de 64
 constexpr int kFramesVictoria = 9;
+constexpr float kTiempoEnderezarVictoria = 0.35f;
 constexpr float kTiempoFrameVictoria = 0.12f;
 constexpr float kZoomVictoria = 2.0f;
 constexpr int kSprite = 64;
@@ -218,11 +219,14 @@ void Personaje::terminarMuerte() {
 void Personaje::empezarCelebracion() {
     celebrando_ = true;
     metaLista_ = false;
+    animVictoriaActiva_ = false;
     saltando_ = false;
     isGrounded_ = true;
     z_ = 0.0f;
     vz_ = 0.0f;
     escala_ = 1.0f;
+    impulso_ = 0.0f;
+    anguloInicioVictoria_ = angulo_;
     frameVictoria_ = 0;
     tiempoVictoria_ = 0.0f;
     zoom_ = 1.0f;
@@ -230,15 +234,29 @@ void Personaje::empezarCelebracion() {
 
 void Personaje::avanzarVictoria(float dt, ResultadoPersonaje& res) {
     tiempoVictoria_ += dt;
-    const float total = kTiempoFrameVictoria * static_cast<float>(kFramesVictoria);
-    float t = tiempoVictoria_ / total;
-    if (t < 0.0f) t = 0.0f;
-    if (t > 1.0f) t = 1.0f;
+    const float totalAnim = kTiempoFrameVictoria * static_cast<float>(kFramesVictoria);
+    const float total = kTiempoEnderezarVictoria + totalAnim;
+
+    float t = std::clamp(tiempoVictoria_ / total, 0.0f, 1.0f);
     // smoothstep: el acercamiento arranca y frena despacio
     float s = t * t * (3.0f - 2.0f * t);
     zoom_ = 1.0f + (kZoomVictoria - 1.0f) * s;
 
-    int frame = static_cast<int>(tiempoVictoria_ / kTiempoFrameVictoria);
+    // Fase 1: se detiene el movimiento y la botella se endereza a vertical (anguloSprite == 0).
+    const float anguloVertical = -kAnguloSprite;
+    if (tiempoVictoria_ < kTiempoEnderezarVictoria) {
+        float tr = std::clamp(tiempoVictoria_ / kTiempoEnderezarVictoria, 0.0f, 1.0f);
+        float sr = tr * tr * (3.0f - 2.0f * tr);
+        angulo_ = envolver(mezclarAngulo(anguloInicioVictoria_, anguloVertical, sr));
+        animVictoriaActiva_ = false;
+        return;
+    }
+
+    // Fase 2: ya vertical, reproduce la fila de victoria.
+    angulo_ = anguloVertical;
+    animVictoriaActiva_ = true;
+    float tiempoAnim = tiempoVictoria_ - kTiempoEnderezarVictoria;
+    int frame = static_cast<int>(tiempoAnim / kTiempoFrameVictoria);
     if (frame < 0) frame = 0;
     if (frame >= kFramesVictoria) frame = kFramesVictoria - 1;
     frameVictoria_ = frame;
@@ -466,9 +484,12 @@ bool Personaje::dibujar(SDL_Renderer* r, SDL_Texture* sprite, float alpha, int c
     int fila = kFilaGiro;
     int col = frameGiro_;
     float anguloSprite = angulo + kAnguloSprite;
-    if (celebrando_ || metaLista_) {
+    if ((celebrando_ && animVictoriaActiva_) || metaLista_) {
         fila = kFilaVictoria;
         col = frameVictoria_;
+        anguloSprite = 0.0f;
+    } else if (celebrando_) {
+        // Mientras se endereza mantiene su cuadro actual hasta quedar vertical.
     } else if (saltando_) {
         fila = kFilaSalto;
         col = frameSalto_;

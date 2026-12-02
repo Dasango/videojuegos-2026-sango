@@ -84,6 +84,8 @@ private:
     float tiempoMuerte_ = 0.0f;
     bool celebrando_ = false;
     bool metaLista_ = false;
+    bool animVictoriaActiva_ = false;
+    float anguloInicioVictoria_ = 0.0f;
     int frameVictoria_ = 0;
     float tiempoVictoria_ = 0.0f;
     float zoom_ = 1.0f;
